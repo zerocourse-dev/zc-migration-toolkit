@@ -1,0 +1,36 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# CLI for the migration toolkit.
+#
+#   migration-toolkit analyze db/migrate            # safety findings per file
+#   migration-toolkit plan int_to_uuid_pk orders    # print a zero-downtime plan
+#
+# The CLI is thin glue over the library — build the library first; wire this
+# up last. It is not exercised by the test suite.
+require_relative "../lib/migration_toolkit"
+
+command = ARGV.shift
+
+case command
+when "analyze"
+  dir = ARGV.shift or abort "usage: migration-toolkit analyze <migrations-dir>"
+  Dir.glob(File.join(dir, "*.rb")).sort.each do |path|
+    findings = MigrationToolkit::SafetyAnalyzer.new(File.read(path)).findings
+    next if findings.empty?
+
+    puts File.basename(path)
+    findings.each do |f|
+      puts "  line #{f[:line]} [#{f[:severity]}] #{f[:rule]} — #{f[:remediation]}"
+    end
+  end
+when "plan"
+  kind = ARGV.shift&.to_sym or abort "usage: migration-toolkit plan <kind> <table>"
+  table = ARGV.shift or abort "usage: migration-toolkit plan <kind> <table>"
+  MigrationToolkit::PlanGenerator.new.plan(kind, table: table).each do |step|
+    puts "Phase #{step[:phase]}: #{step[:title]}"
+    puts "  #{step[:notes]}"
+  end
+else
+  abort "usage: migration-toolkit [analyze|plan] ..."
+end
